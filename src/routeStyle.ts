@@ -1,9 +1,9 @@
 export const ROUTE_COLOR = '#bf2e28';
-export const CASING_COLOR = '#3a0d0b';
-export const CASING_OPACITY = 0.4;
+export const CASING_COLOR = '#ffffff';
+export const CASING_OPACITY = 1;
 
 // Bump whenever the rendered look changes, so cached images get regenerated.
-export const STYLE_VERSION = 3;
+export const STYLE_VERSION = 4;
 
 // Output is rendered at this multiple of the requested size, so it stays sharp on HiDPI screens
 // (tiles must be @2x). The blog resizes it down via imgproxy.
@@ -16,7 +16,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 
 export const getRouteWeight = (width: number): number => clamp(Math.round(width / 200), 3, 6);
 
-export const getCasingWeight = (routeWeight: number): number => routeWeight + 3;
+export const getCasingWeight = (routeWeight: number): number => routeWeight + 2;
 
 export const getMarkerRadius = (routeWeight: number): number => routeWeight + 2;
 

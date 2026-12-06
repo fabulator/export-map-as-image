@@ -10,7 +10,7 @@ test('route weight scales with width and is clamped', () => {
 });
 
 test('casing and marker grow with route weight', () => {
-    assert.equal(getCasingWeight(4), 7);
+    assert.equal(getCasingWeight(4), 6);
     assert.equal(getMarkerRadius(4), 6);
 });
 
