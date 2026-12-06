@@ -7,6 +7,7 @@ import path from 'path';
 import { pino } from 'pino';
 import { ApiScope } from 'strava-api-handler';
 import { getGpxFile } from './getGpxFile';
+import { STYLE_VERSION } from './routeStyle';
 import { api, tokenService } from './services';
 
 config();
@@ -47,7 +48,7 @@ app.get<{ Params: { activityId: string; height: string; width: string }; Queryst
 
             const cacheKey = crypto
                 .createHash('md5')
-                .update(`${activityId}${height}${width}${urlTemplate || ''}`)
+                .update(`${activityId}${height}${width}${urlTemplate || ''}v${STYLE_VERSION}`)
                 .digest('hex');
 
             const file = path.resolve(process.env.CACHE_DIRECTORY as string, `${cacheKey}.png`);
