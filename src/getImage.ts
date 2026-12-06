@@ -1,6 +1,17 @@
 import { prepareDom } from './prepareDom';
 import { importLeaflet } from './importLeaflet';
 import { generateImageFromMap } from './generateImageFromMap';
+import {
+    CASING_COLOR,
+    CASING_OPACITY,
+    getCasingWeight,
+    getEndpoints,
+    getMarkerRadius,
+    getPadding,
+    getRouteWeight,
+    ROUTE_COLOR,
+    shouldMergeEndpoints,
+} from './routeStyle';
 
 export const getImage = async (
     points: [number, number][],
@@ -24,11 +35,30 @@ export const getImage = async (
 
     leaflet.tileLayer(urlTemplate).addTo(map);
 
-    leaflet.polyline(points, { color: 'white', smoothFactor: 1, weight: 5 }).addTo(map);
+    const weight = getRouteWeight(width);
+    const lineStyle = { lineCap: 'round', lineJoin: 'round', smoothFactor: 1 } as const;
 
-    const polygon = leaflet.polyline(points, { color: '#bf2e28', smoothFactor: 1, weight: 3, fillOpacity: 1 }).addTo(map);
+    leaflet.polyline(points, { ...lineStyle, color: CASING_COLOR, opacity: CASING_OPACITY, weight: getCasingWeight(weight) }).addTo(map);
 
-    map.fitBounds(polygon.getBounds());
+    const route = leaflet.polyline(points, { ...lineStyle, color: ROUTE_COLOR, opacity: 1, weight }).addTo(map);
+
+    const padding = getPadding(width, height);
+    map.fitBounds(route.getBounds(), { padding: [padding, padding] });
+
+    // Markers need pixel positions, so they are placed after the final view is set.
+    const endpoints = getEndpoints(points);
+    if (endpoints) {
+        const radius = getMarkerRadius(weight);
+        const marker = { fillOpacity: 1, opacity: 1, radius, weight: 2 };
+        const start = map.latLngToContainerPoint(endpoints.start);
+        const finish = map.latLngToContainerPoint(endpoints.finish);
+
+        if (!shouldMergeEndpoints(start, finish, radius)) {
+            leaflet.circleMarker(endpoints.start, { ...marker, color: ROUTE_COLOR, fillColor: '#ffffff' }).addTo(map);
+        }
+
+        leaflet.circleMarker(endpoints.finish, { ...marker, color: '#ffffff', fillColor: ROUTE_COLOR }).addTo(map);
+    }
 
     const response = await generateImageFromMap(map);
 
