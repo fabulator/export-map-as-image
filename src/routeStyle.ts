@@ -3,7 +3,11 @@ export const CASING_COLOR = '#3a0d0b';
 export const CASING_OPACITY = 0.4;
 
 // Bump whenever the rendered look changes, so cached images get regenerated.
-export const STYLE_VERSION = 2;
+export const STYLE_VERSION = 3;
+
+// Output is rendered at this multiple of the requested size, so it stays sharp on HiDPI screens
+// (tiles must be @2x). The blog resizes it down via imgproxy.
+export const RENDER_SCALE = 2;
 
 type LatLng = [number, number];
 type PixelPoint = { x: number; y: number };
