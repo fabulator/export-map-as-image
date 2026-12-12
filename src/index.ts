@@ -6,6 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { pino } from 'pino';
 import { ApiScope } from 'strava-api-handler';
+import { createExportQueue, QueueFullError } from './exportQueue';
 import { getGpxFile } from './getGpxFile';
 import { STYLE_VERSION } from './routeStyle';
 import { api, tokenService } from './services';
@@ -20,6 +21,36 @@ const logger = pino();
 
 // @ts-expect-error Tohle řešit nebudu
 export const app = fastify({ logger, maxParamLength: 200 });
+
+// Each export is a separate node process with jsdom, Leaflet and canvas (~100 MB),
+// so only a few may run at once and none may run for ever.
+const exportQueue = createExportQueue({
+    concurrency: Number(process.env.MAX_CONCURRENT_EXPORTS) || 2,
+    maxQueued: Number(process.env.MAX_QUEUED_EXPORTS) || 20,
+});
+const EXPORT_TIMEOUT_MS = Number(process.env.EXPORT_TIMEOUT_MS) || 90000;
+
+const runExport = (args: string[]) =>
+    new Promise<void>((resolve) => {
+        const child = fork(path.resolve(__dirname, './exportImage.js'), args);
+
+        const timeout = setTimeout(() => {
+            logger.error({ args }, `Map export timed out after ${EXPORT_TIMEOUT_MS} ms, killing it`);
+            child.kill('SIGKILL');
+        }, EXPORT_TIMEOUT_MS);
+
+        child.on('error', (error) => {
+            logger.error(error);
+        });
+
+        child.on('exit', (code, signal) => {
+            clearTimeout(timeout);
+            if (code !== 0) {
+                logger.error({ args, code, signal }, 'Map export failed');
+            }
+            resolve();
+        });
+    });
 
 app.get<{ Params: { activityId: string; height: string; width: string }; Querystring: { urlTemplate?: string } }>('/export/:activityId', {
     handler: async (request, reply) => {
@@ -58,21 +89,17 @@ app.get<{ Params: { activityId: string; height: string; width: string }; Queryst
                 return fs.readFileSync(file);
             }
 
-            // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-            // @ts-ignore
-            const child = fork(path.resolve(__dirname, './exportImage.js'), [activityId, width, height, urlTemplate, file]);
-
-            child.on('error', (m) => {
-                console.error(m);
-            });
-
-            child.on('message', (m) => {
-                console.log(m);
-            });
-
-            await new Promise((resolve) => {
-                child.on('exit', resolve);
-            });
+            try {
+                await exportQueue.run(cacheKey, () => runExport([activityId, width, height, urlTemplate || '', file]));
+            } catch (error) {
+                if (error instanceof QueueFullError) {
+                    request.log.warn(exportQueue.stats(), error.message);
+                    reply.header('Retry-After', '30');
+                    reply.code(503);
+                    return error.message;
+                }
+                throw error;
+            }
 
             if (fs.existsSync(file)) {
                 reply.header('Content-Type', 'image/png');
