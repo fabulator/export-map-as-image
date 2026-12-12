@@ -9,6 +9,7 @@ import {
     getEndpoints,
     getMarkerRadius,
     getPadding,
+    getRenderPlan,
     getRouteWeight,
     RENDER_SCALE,
     ROUTE_COLOR,
@@ -17,13 +18,13 @@ import {
 
 type Leaflet = Awaited<ReturnType<typeof importLeaflet>>['leaflet'];
 
-const addEndpointMarkers = (leaflet: Leaflet, map: Map, points: [number, number][], radius: number) => {
+const addEndpointMarkers = (leaflet: Leaflet, map: Map, points: [number, number][], radius: number, scale: number) => {
     const endpoints = getEndpoints(points);
     if (!endpoints) {
         return;
     }
 
-    const marker = { fillOpacity: 1, opacity: 1, radius, weight: 2 * RENDER_SCALE };
+    const marker = { fillOpacity: 1, opacity: 1, radius, weight: 2 * scale };
     const start = map.latLngToContainerPoint(endpoints.start);
     const finish = map.latLngToContainerPoint(endpoints.finish);
 
@@ -46,19 +47,42 @@ export const getImage = async (
 
     const map = leaflet.map(document.createElement('div'), { preferCanvas: true }).setView([52, 4], 10);
 
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-expect-error
-    map._size = new leaflet.Point(width * RENDER_SCALE, height * RENDER_SCALE);
+    const outputWidth = width * RENDER_SCALE;
+    const outputHeight = height * RENDER_SCALE;
+    const setSize = (w: number, h: number) => {
+        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+        // @ts-expect-error
+        map._size = new leaflet.Point(w, h);
+    };
+    const resetView = (center: ReturnType<Map['getCenter']>, zoom: number) => {
+        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+        // @ts-expect-error
+        map._resetView(center, zoom);
+    };
 
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-expect-error
-    map._resetView(map.getCenter(), map.getZoom());
+    setSize(outputWidth, outputHeight);
+    resetView(map.getCenter(), map.getZoom());
 
     // Bigger tile slots one zoom level up keep the same view while drawing @2x tiles at full resolution.
     leaflet.tileLayer(urlTemplate, { tileSize: 256 * RENDER_SCALE, zoomOffset: -1 }).addTo(map);
 
+    const bounds = leaflet.latLngBounds(points);
+    const padding = getPadding(width, height) * RENDER_SCALE;
+    // Map#getBoundsZoom always snaps to whole zoom levels without 3D support (as in jsdom), so fit it by hand.
+    const currentZoom = map.getZoom();
+    const boundsSize = leaflet
+        .bounds(map.project(bounds.getSouthEast(), currentZoom), map.project(bounds.getNorthWest(), currentZoom))
+        .getSize();
+    const fitScale = Math.min((outputWidth - padding * 2) / boundsSize.x, (outputHeight - padding * 2) / boundsSize.y);
+    const fittedZoom = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), map.getScaleZoom(fitScale, currentZoom)));
+    const { factor, zoom } = getRenderPlan(fittedZoom);
+
+    // Draw at a whole zoom on a canvas `factor` times bigger, centered on the route; it is scaled down afterwards.
+    const scale = RENDER_SCALE * factor;
+    setSize(Math.ceil(width * scale), Math.ceil(height * scale));
+    resetView(bounds.getCenter(), zoom);
+
     const baseWeight = getRouteWeight(width);
-    const weight = baseWeight * RENDER_SCALE;
     const lineStyle = { lineCap: 'round', lineJoin: 'round', smoothFactor: 1 } as const;
 
     leaflet
@@ -66,19 +90,16 @@ export const getImage = async (
             ...lineStyle,
             color: CASING_COLOR,
             opacity: CASING_OPACITY,
-            weight: getCasingWeight(baseWeight) * RENDER_SCALE,
+            weight: getCasingWeight(baseWeight) * scale,
         })
         .addTo(map);
 
-    const route = leaflet.polyline(points, { ...lineStyle, color: ROUTE_COLOR, opacity: 1, weight }).addTo(map);
-
-    const padding = getPadding(width, height) * RENDER_SCALE;
-    map.fitBounds(route.getBounds(), { padding: [padding, padding] });
+    leaflet.polyline(points, { ...lineStyle, color: ROUTE_COLOR, opacity: 1, weight: baseWeight * scale }).addTo(map);
 
     // Markers need pixel positions, so they are placed after the final view is set.
-    addEndpointMarkers(leaflet, map, points, getMarkerRadius(baseWeight) * RENDER_SCALE);
+    addEndpointMarkers(leaflet, map, points, getMarkerRadius(baseWeight) * scale, scale);
 
-    const response = await generateImageFromMap(map);
+    const response = await generateImageFromMap(map, { height: outputHeight, width: outputWidth });
 
     close();
 

@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { getCasingWeight, getEndpoints, getMarkerRadius, getPadding, getRouteWeight, shouldMergeEndpoints } from './routeStyle';
+import {
+    getCasingWeight,
+    getEndpoints,
+    getMarkerRadius,
+    getPadding,
+    getRenderPlan,
+    getRouteWeight,
+    shouldMergeEndpoints,
+} from './routeStyle';
 
 test('route weight scales with width and is clamped', () => {
     assert.equal(getRouteWeight(400), 3);
@@ -14,9 +22,9 @@ test('casing and marker grow with route weight', () => {
     assert.equal(getMarkerRadius(4), 6);
 });
 
-test('padding is 8 % of the shorter side', () => {
-    assert.equal(getPadding(400, 300), 24);
-    assert.equal(getPadding(1136, 518), 41);
+test('padding is 5 % of the shorter side', () => {
+    assert.equal(getPadding(400, 300), 15);
+    assert.equal(getPadding(1136, 518), 26);
 });
 
 test('endpoints need at least two points', () => {
@@ -35,4 +43,15 @@ test('endpoints need at least two points', () => {
 test('endpoints closer than two radii are merged', () => {
     assert.equal(shouldMergeEndpoints({ x: 0, y: 0 }, { x: 5, y: 5 }, 6), true);
     assert.equal(shouldMergeEndpoints({ x: 0, y: 0 }, { x: 30, y: 0 }, 6), false);
+});
+
+test('render plan draws at the next whole zoom with a canvas enlarged by the difference', () => {
+    assert.deepEqual(getRenderPlan(10), { factor: 1, zoom: 10 });
+    assert.deepEqual(getRenderPlan(10.5), { factor: 2 ** 0.5, zoom: 11 });
+    assert.ok(getRenderPlan(10.001).factor <= 2);
+    assert.ok(getRenderPlan(10.999).factor > 1);
+});
+
+test('render plan keeps non-finite zoom untouched', () => {
+    assert.deepEqual(getRenderPlan(Infinity), { factor: 1, zoom: Infinity });
 });
